@@ -1,0 +1,11 @@
+.git
+.gitignore
+.env
+node_modules
+.venv
+__pycache__
+.pytest_cache
+*.pyc
+instance
+campusconnect/static/uploads/*
+!campusconnect/static/uploads/.gitkeep
