@@ -1,0 +1,36 @@
+name: CampusConnect CI
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+permissions:
+  contents: read
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Run Pytest
+        env:
+          SECRET_KEY: ci-test-key
+          DATABASE_URL: sqlite:///ci.db
+        run: pytest -q --cov=app --cov-report=term-missing
+      - name: Build Docker image
+        run: docker build -t campusconnect:ci .
+      - name: Trivy scan (informational)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: campusconnect:ci
+          format: table
+          exit-code: '0'
+          ignore-unfixed: true
+          vuln-type: os,library
