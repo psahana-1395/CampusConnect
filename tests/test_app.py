@@ -7,7 +7,7 @@ def student_payload():
     return {'name':'Asha Rao','college_id':'24SUUBECS1395','email':'asha@test.edu','password':'campus-pass-123','confirm_password':'campus-pass-123','department':'Engineering','branch':'CS','joining_year':'2024','semester':'Semester 4','contact_number':'9876543210'}
 
 def event_payload(**updates):
-    data = {'title':'Campus Hack Night','description':'Build something useful with campus friends.','category':'Technical','event_date':(date.today()+timedelta(days=14)).isoformat(),'start_time':'17:00','end_time':'20:00','venue':'Innovation Hall','organizer_name':'Tech Society','contact_information':'tech@test.edu','capacity':'1','registration_deadline':(date.today()+timedelta(days=10)).isoformat(),'eligibility':'Open to all','rules':'Be kind','fee':'Free','published':'y'}
+    data = {'title':'Campus Hack Night','description':'Build something useful with campus friends.','category':'Technical','event_date':(date.today()+timedelta(days=14)).isoformat(),'start_time':'17:00','end_time':'20:00','venue':'Innovation Hall','organizer_name':'Tech Society','contact_information':'tech@test.edu','capacity':'1','registration_deadline':(date.today()+timedelta(days=10)).isoformat(),'eligibility':'Everyone (Students + Faculty)','rules':'Be kind','fee':'Free','published':'y'}
     data.update(updates)
     return data
 

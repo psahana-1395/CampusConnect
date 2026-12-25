@@ -22,6 +22,23 @@ db = SQLAlchemy()
 csrf = CSRFProtect()
 BRANCH_CODES = tuple(x.strip().upper() for x in os.getenv('BRANCH_CODES', 'CS,EC,IS,AIML,ME,CV,EEE').split(',') if x.strip())
 CATEGORIES = ['Technical', 'Cultural', 'Sports', 'Academic', 'Other']
+ELIGIBILITY_OPTIONS = ('Student Only', 'Faculty Only', 'Everyone (Students + Faculty)')
+ELIGIBILITY_ALIASES = {
+    'student only': 'Student Only',
+    'students only': 'Student Only',
+    'faculty only': 'Faculty Only',
+    'faculty': 'Faculty Only',
+    'everyone (students + faculty)': 'Everyone (Students + Faculty)',
+    'everyone': 'Everyone (Students + Faculty)',
+    'open to all': 'Everyone (Students + Faculty)',
+    'all': 'Everyone (Students + Faculty)',
+    'students and faculty': 'Everyone (Students + Faculty)',
+    'students + faculty': 'Everyone (Students + Faculty)',
+}
+
+
+def normalize_eligibility(value):
+    return ELIGIBILITY_ALIASES.get((value or '').strip().casefold(), ELIGIBILITY_OPTIONS[2])
 
 class User(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -52,7 +69,7 @@ class Event(db.Model):
     contact_information = db.Column(db.String(160), nullable=False)
     capacity = db.Column(db.Integer, nullable=False)
     registration_deadline = db.Column(db.Date, nullable=False)
-    eligibility = db.Column(db.String(255), default='Open to all')
+    eligibility = db.Column(db.String(255), default=ELIGIBILITY_OPTIONS[2])
     rules = db.Column(db.Text, default='')
     fee = db.Column(db.String(40), default='Free')
     publication_status = db.Column(db.String(16), default='Draft', nullable=False)
@@ -113,7 +130,7 @@ class EventForm(BaseForm):
     contact_information = StringField('Contact information', validators=[DataRequired(), Length(max=160)])
     capacity = IntegerField('Capacity', validators=[DataRequired(), NumberRange(min=1, max=100000)])
     registration_deadline = DateField('Registration deadline', validators=[DataRequired()])
-    eligibility = StringField('Eligibility', validators=[Optional(), Length(max=255)])
+    eligibility = SelectField('Eligibility', choices=[(value, value) for value in ELIGIBILITY_OPTIONS], default=ELIGIBILITY_OPTIONS[2], validators=[DataRequired()])
     rules = TextAreaField('Rules', validators=[Optional(), Length(max=5000)])
     fee = StringField('Fee (informational)', validators=[Optional(), Length(max=40)])
     published = BooleanField('Publish event')
@@ -255,7 +272,7 @@ def create_app(test_config=None):
         if event.publication_status != 'Published' and (not current_user() or current_user().role != 'Admin'):
             abort(404)
         registration = Registration.query.filter_by(event_id=event.id, user_id=session.get('user_id')).first() if session.get('user_id') else None
-        return render_template('event_detail.html', event=event, registration=registration)
+        return render_template('event_detail.html', event=event, registration=registration, eligibility_label=normalize_eligibility(event.eligibility))
 
     @app.route('/events/create', methods=['GET', 'POST'])
     @login_required('Admin')
@@ -265,7 +282,7 @@ def create_app(test_config=None):
             if form.end_time.data <= form.start_time.data or form.registration_deadline.data > form.event_date.data:
                 flash('End time must follow start time and the deadline cannot be after the event.', 'error')
             else:
-                event = Event(title=form.title.data.strip(), description=form.description.data.strip(), category=form.category.data, event_date=form.event_date.data, start_time=form.start_time.data, end_time=form.end_time.data, venue=form.venue.data.strip(), organizer_name=form.organizer_name.data.strip(), contact_information=form.contact_information.data.strip(), capacity=form.capacity.data, registration_deadline=form.registration_deadline.data, eligibility=form.eligibility.data or 'Open to all', rules=form.rules.data or '', fee=form.fee.data or 'Free', publication_status='Published' if form.published.data else 'Draft', created_by=current_user().id)
+                event = Event(title=form.title.data.strip(), description=form.description.data.strip(), category=form.category.data, event_date=form.event_date.data, start_time=form.start_time.data, end_time=form.end_time.data, venue=form.venue.data.strip(), organizer_name=form.organizer_name.data.strip(), contact_information=form.contact_information.data.strip(), capacity=form.capacity.data, registration_deadline=form.registration_deadline.data, eligibility=form.eligibility.data, rules=form.rules.data or '', fee=form.fee.data or 'Free', publication_status='Published' if form.published.data else 'Draft', created_by=current_user().id)
                 db.session.add(event)
                 db.session.flush()
                 log_action('event_created', f'Created event {event.title}', current_user().id)
@@ -281,6 +298,7 @@ def create_app(test_config=None):
         form = EventForm(obj=event)
         if request.method == 'GET':
             form.published.data = event.publication_status == 'Published'
+            form.eligibility.data = normalize_eligibility(event.eligibility)
         if form.validate_on_submit():
             if form.end_time.data <= form.start_time.data or form.registration_deadline.data > form.event_date.data:
                 flash('End time must follow start time and the deadline cannot be after the event.', 'error')
@@ -316,10 +334,17 @@ def create_app(test_config=None):
             abort(404)
         user = current_user()
         existing = Registration.query.filter_by(user_id=user.id, event_id=event.id).first()
+        eligibility = normalize_eligibility(event.eligibility)
         if event.publication_status != 'Published' or not event.registration_open:
             flash('Registration is closed for this event.', 'error')
         elif event.registration_deadline < date.today():
             flash('The registration deadline has passed.', 'error')
+        elif eligibility == 'Student Only' and user.role != 'Student':
+            flash('This event is open to student accounts only.', 'error')
+        elif eligibility == 'Faculty Only' and user.role != 'Faculty':
+            flash('This event is open to faculty accounts only.', 'error')
+        elif eligibility == 'Everyone (Students + Faculty)' and user.role not in ('Student', 'Faculty'):
+            flash('This event is open to student and faculty accounts only.', 'error')
         elif existing and existing.status == 'Registered':
             flash('You are already registered for this event.', 'info')
         elif event_count(event.id) >= event.capacity:
