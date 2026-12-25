@@ -470,7 +470,7 @@ def create_app(test_config=None):
     @app.get('/admin/participants')
     @login_required('Admin')
     def participants():
-        query = Registration.query.join(User).join(Event).distinct()
+        query = Registration.query.join(Registration.user).join(Registration.event).distinct()
         search = request.args.get('q', '').strip()[:120]
         raw_event_id = request.args.get('event', '').strip()
         event_id = None
@@ -495,7 +495,7 @@ def create_app(test_config=None):
         output = io.StringIO()
         writer = csv.writer(output)
         writer.writerow(['Event','Name','College ID','Role','Department','Email','Contact','Semester/Year','Registration date','Status'])
-        for r in Registration.query.join(User).join(Event).order_by(Event.title, User.name):
+        for r in Registration.query.join(Registration.user).join(Registration.event).order_by(Event.title, User.name):
             writer.writerow([r.event.title, r.user.name, r.user.college_id, r.user.role, r.department, r.user.email, r.contact_number, r.semester or '', r.registration_date.isoformat(), r.status])
         response = make_response('\ufeff' + output.getvalue())
         response.headers['Content-Type'] = 'text/csv; charset=utf-8'
