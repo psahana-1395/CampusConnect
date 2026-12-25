@@ -61,14 +61,20 @@ def test_event_discovery_filter_registration_duplicate_cancel_capacity(client, a
     assert b'Campus Hack Night' in listing.data
     registered = client.post(f'/events/{event_id}/register', follow_redirects=True)
     assert b'Registration confirmed' in registered.data
+    with app.app_context():
+        assert Registration.query.filter_by(event_id=event_id, status='Registered').count() == 1
     duplicate = client.post(f'/events/{event_id}/register', follow_redirects=True)
     assert b'already registered' in duplicate.data
+    with app.app_context():
+        assert Registration.query.filter_by(event_id=event_id, status='Registered').count() == 1
     full = client.post(f'/register/faculty', data={**student_payload(), 'college_id':'FAC-2201','email':'faculty@test.edu'}, follow_redirects=True)
     assert full.status_code == 200
     client.post('/logout')
     client.post('/login', data={'college_id':'FAC-2201','password':'campus-pass-123'})
     denied = client.post(f'/events/{event_id}/register', follow_redirects=True)
     assert b'reached capacity' in denied.data
+    with app.app_context():
+        assert Registration.query.filter_by(event_id=event_id, status='Registered').count() == 1
     client.post('/logout')
     client.post('/login', data={'college_id':'24SUUBECS1395','password':'campus-pass-123'})
     with app.app_context():

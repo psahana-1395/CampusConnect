@@ -45,7 +45,7 @@ There are **no test pass counts, failure outputs, build logs, database query res
 
 ## Failed tests and fixes
 
-No test was executed, so no actual failing test or fix can be truthfully listed. The prior source-audit changes remain in place (no sample admin credentials in `.env.example`, Compose URL derives from MySQL settings, admin seed and authorization tests added). Those changes still need runtime verification.
+No test was executed, so no test pass/fail result is claimed. The registration capacity bug was fixed by adding a SQLAlchemy helper that counts `Registration` rows for the existing `event_id` with `status='Registered'`. The discovery availability filters and Jinja event-count global now use that helper consistently, and the registration test asserts the active count remains one after success, duplicate attempt, and full-capacity rejection. These changes still need runtime verification.
 
 ## Exact local verification commands
 

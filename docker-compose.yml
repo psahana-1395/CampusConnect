@@ -1,3 +1,4 @@
+
 services:
   db:
     image: mysql:8.4
@@ -14,6 +15,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+
   web:
     build: .
     restart: unless-stopped
@@ -25,5 +27,6 @@ services:
         condition: service_healthy
     ports:
       - "${APP_PORT:-5000}:5000"
+
 volumes:
   mysql_data:

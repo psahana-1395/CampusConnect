@@ -136,8 +136,11 @@ def create_app(test_config=None):
         user_id = session.get('user_id')
         return db.session.get(User, user_id) if user_id else None
 
+    def event_count(event_id):
+        return Registration.query.filter_by(event_id=event_id, status='Registered').count()
+
     app.jinja_env.globals['current_user'] = current_user
-    app.jinja_env.globals['event_count'] = lambda e: Registration.query.filter_by(event_id=e.id, status='Registered').count()
+    app.jinja_env.globals['event_count'] = lambda event: event_count(event.id)
     app.jinja_env.globals['today'] = date.today
 
     def login_required(role=None):
@@ -241,9 +244,9 @@ def create_app(test_config=None):
             query = query.filter_by(category=category)
         items = query.order_by(Event.event_date, Event.start_time).all()
         if availability == 'open':
-            items = [e for e in items if e.registration_open and e.registration_deadline >= date.today() and event_count(e) < e.capacity]
+            items = [e for e in items if e.registration_open and e.registration_deadline >= date.today() and event_count(e.id) < e.capacity]
         elif availability == 'full':
-            items = [e for e in items if event_count(e) >= e.capacity]
+            items = [e for e in items if event_count(e.id) >= e.capacity]
         return render_template('events.html', events=items, categories=CATEGORIES, search=search, category=category, availability=availability)
 
     @app.get('/events/<int:event_id>')
@@ -319,7 +322,7 @@ def create_app(test_config=None):
             flash('The registration deadline has passed.', 'error')
         elif existing and existing.status == 'Registered':
             flash('You are already registered for this event.', 'info')
-        elif event_count(event) >= event.capacity:
+        elif event_count(event.id) >= event.capacity:
             flash('This event has reached capacity.', 'error')
         else:
             try:
@@ -329,7 +332,7 @@ def create_app(test_config=None):
                 else:
                     db.session.add(Registration(user_id=user.id, event_id=event.id, contact_number=user.contact_number, department=user.department, semester=user.semester))
                 db.session.flush()
-                if event_count(event) > event.capacity:
+                if event_count(event.id) > event.capacity:
                     db.session.rollback()
                     flash('This event just filled up. Please try another event.', 'error')
                 else:
