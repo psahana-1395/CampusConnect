@@ -156,6 +156,22 @@ def create_app(test_config=None):
     def event_count(event_id):
         return Registration.query.filter_by(event_id=event_id, status='Registered').count()
 
+    def can_view_event(user, event):
+        return not (user and user.role == 'Student' and normalize_eligibility(event.eligibility) == 'Faculty Only')
+
+    def can_register(user, event):
+        if not user or user.role not in ('Student', 'Faculty'):
+            return False
+        eligibility = normalize_eligibility(event.eligibility)
+        return eligibility == ELIGIBILITY_OPTIONS[2] or eligibility == f'{user.role} Only'
+
+    def eligibility_denial_message(user, event):
+        if user.role == 'Faculty' and normalize_eligibility(event.eligibility) == 'Student Only':
+            return 'This event is only available to students.'
+        if user.role == 'Student' and normalize_eligibility(event.eligibility) == 'Faculty Only':
+            return 'This event is only available to faculty.'
+        return 'This event is only available to student and faculty accounts.'
+
     app.jinja_env.globals['current_user'] = current_user
     app.jinja_env.globals['event_count'] = lambda event: event_count(event.id)
     app.jinja_env.globals['today'] = date.today
@@ -184,8 +200,11 @@ def create_app(test_config=None):
 
     @app.route('/')
     def home():
-        events = Event.query.filter_by(publication_status='Published').filter(Event.event_date >= date.today()).order_by(Event.event_date).limit(6).all()
-        return render_template('home.html', events=events)
+        events = Event.query.filter_by(publication_status='Published').filter(Event.event_date >= date.today()).order_by(Event.event_date).all()
+        user = current_user()
+        if user and user.role == 'Student':
+            events = [event for event in events if can_view_event(user, event)]
+        return render_template('home.html', events=events[:6])
 
     @app.route('/register/<role>', methods=['GET', 'POST'])
     def register(role):
@@ -260,6 +279,9 @@ def create_app(test_config=None):
         if category in CATEGORIES:
             query = query.filter_by(category=category)
         items = query.order_by(Event.event_date, Event.start_time).all()
+        user = current_user()
+        if user and user.role == 'Student':
+            items = [event for event in items if can_view_event(user, event)]
         if availability == 'open':
             items = [e for e in items if e.registration_open and e.registration_deadline >= date.today() and event_count(e.id) < e.capacity]
         elif availability == 'full':
@@ -269,10 +291,13 @@ def create_app(test_config=None):
     @app.get('/events/<int:event_id>')
     def event_detail(event_id):
         event = db.get_or_404(Event, event_id)
-        if event.publication_status != 'Published' and (not current_user() or current_user().role != 'Admin'):
+        user = current_user()
+        if event.publication_status != 'Published' and (not user or user.role != 'Admin'):
+            abort(404)
+        if not can_view_event(user, event):
             abort(404)
         registration = Registration.query.filter_by(event_id=event.id, user_id=session.get('user_id')).first() if session.get('user_id') else None
-        return render_template('event_detail.html', event=event, registration=registration, eligibility_label=normalize_eligibility(event.eligibility))
+        return render_template('event_detail.html', event=event, registration=registration, eligibility_label=normalize_eligibility(event.eligibility), registration_allowed=can_register(user, event))
 
     @app.route('/events/create', methods=['GET', 'POST'])
     @login_required('Admin')
@@ -334,17 +359,12 @@ def create_app(test_config=None):
             abort(404)
         user = current_user()
         existing = Registration.query.filter_by(user_id=user.id, event_id=event.id).first()
-        eligibility = normalize_eligibility(event.eligibility)
         if event.publication_status != 'Published' or not event.registration_open:
             flash('Registration is closed for this event.', 'error')
         elif event.registration_deadline < date.today():
             flash('The registration deadline has passed.', 'error')
-        elif eligibility == 'Student Only' and user.role != 'Student':
-            flash('This event is open to student accounts only.', 'error')
-        elif eligibility == 'Faculty Only' and user.role != 'Faculty':
-            flash('This event is open to faculty accounts only.', 'error')
-        elif eligibility == 'Everyone (Students + Faculty)' and user.role not in ('Student', 'Faculty'):
-            flash('This event is open to student and faculty accounts only.', 'error')
+        elif not can_register(user, event):
+            flash(eligibility_denial_message(user, event), 'error')
         elif existing and existing.status == 'Registered':
             flash('You are already registered for this event.', 'info')
         elif event_count(event.id) >= event.capacity:
@@ -385,17 +405,24 @@ def create_app(test_config=None):
     @app.get('/my-registrations')
     @login_required()
     def my_registrations():
-        registrations = Registration.query.filter_by(user_id=current_user().id).order_by(Registration.registration_date.desc()).all()
+        user = current_user()
+        registrations = Registration.query.filter_by(user_id=user.id).order_by(Registration.registration_date.desc()).all()
+        if user.role == 'Student':
+            registrations = [registration for registration in registrations if can_view_event(user, registration.event)]
         return render_template('my_registrations.html', registrations=registrations)
 
     @app.get('/dashboard')
     @login_required()
     def dashboard():
-        if current_user().role == 'Admin':
+        user = current_user()
+        if user.role == 'Admin':
             return redirect(url_for('admin_dashboard'))
-        registrations = Registration.query.filter_by(user_id=current_user().id).order_by(Registration.registration_date.desc()).all()
-        upcoming = Event.query.filter_by(publication_status='Published').filter(Event.event_date >= date.today()).order_by(Event.event_date).limit(4).all()
-        return render_template('dashboard.html', registrations=registrations, upcoming=upcoming)
+        registrations = Registration.query.filter_by(user_id=user.id).order_by(Registration.registration_date.desc()).all()
+        upcoming = Event.query.filter_by(publication_status='Published').filter(Event.event_date >= date.today()).order_by(Event.event_date).all()
+        if user.role == 'Student':
+            registrations = [registration for registration in registrations if can_view_event(user, registration.event)]
+            upcoming = [event for event in upcoming if can_view_event(user, event)]
+        return render_template('dashboard.html', registrations=registrations, upcoming=upcoming[:4])
 
     @app.get('/profile')
     @login_required()
