@@ -11,7 +11,7 @@ import click
 from flask import Flask, abort, flash, make_response, redirect, render_template, request, session, url_for
 from flask_sqlalchemy import SQLAlchemy
 from flask_wtf import CSRFProtect, FlaskForm
-from sqlalchemy import UniqueConstraint, func
+from sqlalchemy import UniqueConstraint, false, func
 from sqlalchemy.exc import IntegrityError
 from werkzeug.security import check_password_hash, generate_password_hash
 from wtforms import BooleanField, DateField, IntegerField, PasswordField, SelectField, StringField, SubmitField, TextAreaField, TimeField
@@ -418,12 +418,22 @@ def create_app(test_config=None):
     @app.get('/admin/participants')
     @login_required('Admin')
     def participants():
-        query = Registration.query.join(User).join(Event)
+        query = Registration.query.join(User).join(Event).distinct()
         search = request.args.get('q', '').strip()[:120]
-        event_id = request.args.get('event', type=int)
+        raw_event_id = request.args.get('event', '').strip()
+        event_id = None
+        invalid_event_id = False
+        if raw_event_id:
+            try:
+                event_id = int(raw_event_id)
+            except ValueError:
+                invalid_event_id = True
         if search:
-            query = query.filter((User.name.ilike(f'%{search}%')) | (User.college_id.ilike(f'%{search}%')) | (Event.title.ilike(f'%{search}%')))
-        if event_id:
+            pattern = f'%{search}%'
+            query = query.filter((User.name.ilike(pattern)) | (User.college_id.ilike(pattern)) | (User.email.ilike(pattern)))
+        if invalid_event_id:
+            query = query.filter(false())
+        elif event_id is not None:
             query = query.filter(Registration.event_id == event_id)
         return render_template('participants.html', registrations=query.order_by(Registration.registration_date.desc()).all(), events=Event.query.order_by(Event.title).all(), search=search, selected=event_id)
 
