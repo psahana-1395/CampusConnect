@@ -91,16 +91,21 @@ def test_registration_enforces_event_eligibility(client, app, eligibility, role,
         college_id = user.college_id
 
     client.post('/login', data={'college_id': college_id, 'password': 'campus-pass-123'})
-    response = client.post(f'/events/{event_id}/register', follow_redirects=True)
+    if allowed:
+        response = client.post(f'/events/{event_id}/register', follow_redirects=True)
+        assert b'Registration confirmed' in response.data
+    else:
+        response = client.post(f'/events/{event_id}/register', follow_redirects=False)
+        assert response.status_code == 302
+        with client.session_transaction() as session:
+            flashes = session.get('_flashes', [])
+            expected_text = 'only available to students' if eligibility == 'Student Only' else 'only available to faculty'
+            assert any(expected_text in msg for _, msg in flashes)
     with app.app_context():
         registrations = Registration.query.filter_by(event_id=event_id, status='Registered').count()
-
     if allowed:
-        assert b'Registration confirmed' in response.data
         assert registrations == 1
     else:
-        expected_message = b'student accounts only' if eligibility == 'Student Only' else b'faculty accounts only'
-        assert expected_message in response.data
         assert registrations == 0
 
 

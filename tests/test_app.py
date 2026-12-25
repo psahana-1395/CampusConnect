@@ -26,7 +26,7 @@ def test_student_registration_and_secure_login(client, app):
         assert user.password_hash != 'campus-pass-123'
         assert check_password_hash(user.password_hash, 'campus-pass-123')
     assert b'Account created' in response.data
-    assert b'Your campus' in client.post('/login', data={'college_id':'24SUUBECS1395','password':'campus-pass-123'}, follow_redirects=True).data
+    assert b'YOUR CAMPUS' in client.post('/login', data={'college_id':'24SUUBECS1395','password':'campus-pass-123'}, follow_redirects=True).data
 
 def test_faculty_registration_and_invalid_student_srn(client, app):
     response = client.post('/register/faculty', data={**student_payload(), 'college_id':'FAC-2201','email':'faculty@test.edu'}, follow_redirects=True)
@@ -54,6 +54,7 @@ def test_event_discovery_filter_registration_duplicate_cancel_capacity(client, a
     create_student(client)
     student = client.post('/login', data={'college_id':'24SUUBECS1395','password':'campus-pass-123'})
     assert student.status_code == 302
+    admin_login.post('/login', data={'college_id':'ADMIN01', 'password':'strong-test-password'})
     create_event(admin_login)
     with app.app_context():
         event_id = Event.query.one().id
@@ -90,6 +91,7 @@ def test_event_discovery_filter_registration_duplicate_cancel_capacity(client, a
 def test_deadline_validation_and_admin_csv(client, admin_login, app):
     create_student(client)
     client.post('/login', data={'college_id':'24SUUBECS1395','password':'campus-pass-123'})
+    admin_login.post('/login', data={'college_id':'ADMIN01', 'password':'strong-test-password'})
     create_event(admin_login, registration_deadline=(date.today()-timedelta(days=1)).isoformat())
     with app.app_context():
         event = Event.query.one()

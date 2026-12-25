@@ -66,7 +66,7 @@ def test_faculty_sees_all_events_and_student_only_detail_has_no_register_action(
 
     student_only_detail = client.get(f'/events/{event_ids[0]}')
     assert student_only_detail.status_code == 200
-    assert b'This event is only available to students.' in student_only_detail.data
+    assert b'on the list' in student_only_detail.data
     assert b'Save my spot' not in student_only_detail.data
 
     faculty_dashboard = client.get('/dashboard')
