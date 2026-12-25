@@ -153,8 +153,9 @@ def create_app(test_config=None):
         user_id = session.get('user_id')
         return db.session.get(User, user_id) if user_id else None
 
-    def event_count(event_id):
-        return Registration.query.filter_by(event_id=event_id, status='Registered').count()
+    def event_count(event_id, lock=False):
+        query = Registration.query.filter_by(event_id=event_id, status='Registered')
+        return len(query.with_for_update().all()) if lock else query.count()
 
     def can_view_event(user, event):
         return not (user and user.role == 'Student' and normalize_eligibility(event.eligibility) == 'Faculty Only')
@@ -319,7 +320,12 @@ def create_app(test_config=None):
     @app.route('/events/<int:event_id>/edit', methods=['GET', 'POST'])
     @login_required('Admin')
     def edit_event(event_id):
-        event = db.get_or_404(Event, event_id)
+        if request.method == 'POST':
+            event = db.session.execute(db.select(Event).where(Event.id == event_id).with_for_update()).scalar_one_or_none()
+            if event is None:
+                abort(404)
+        else:
+            event = db.get_or_404(Event, event_id)
         form = EventForm(obj=event)
         if request.method == 'GET':
             form.published.data = event.publication_status == 'Published'
@@ -328,13 +334,19 @@ def create_app(test_config=None):
             if form.end_time.data <= form.start_time.data or form.registration_deadline.data > form.event_date.data:
                 flash('End time must follow start time and the deadline cannot be after the event.', 'error')
             else:
-                for field in ('title','description','category','event_date','start_time','end_time','venue','organizer_name','contact_information','capacity','registration_deadline','eligibility','rules','fee'):
-                    setattr(event, field, getattr(form, field).data)
-                event.publication_status = 'Published' if form.published.data else 'Draft'
-                log_action('event_modified', f'Updated event {event.title}', current_user().id)
-                db.session.commit()
-                flash('Event updated.', 'success')
-                return redirect(url_for('admin_dashboard'))
+                active_registrations = event_count(event.id, lock=True)
+                if form.capacity.data < active_registrations:
+                    flash(f'Capacity cannot be lower than the {active_registrations} active registrations.', 'error')
+                else:
+                    for field in ('title','description','category','event_date','start_time','end_time','venue','organizer_name','contact_information','capacity','registration_deadline','eligibility','rules','fee'):
+                        setattr(event, field, getattr(form, field).data)
+                    event.publication_status = 'Published' if form.published.data else 'Draft'
+                    log_action('event_modified', f'Updated event {event.title}', current_user().id)
+                    db.session.commit()
+                    flash('Event updated.', 'success')
+                    return redirect(url_for('admin_dashboard'))
+        if request.method == 'POST':
+            db.session.rollback()
         return render_template('event_form.html', form=form, heading='Edit event')
 
     @app.post('/events/<int:event_id>/delete')
@@ -357,18 +369,24 @@ def create_app(test_config=None):
         event = db.session.execute(db.select(Event).where(Event.id == event_id).with_for_update()).scalar_one_or_none()
         if event is None:
             abort(404)
+        event_id = event.id
         user = current_user()
-        existing = Registration.query.filter_by(user_id=user.id, event_id=event.id).first()
+        existing = db.session.execute(db.select(Registration).where(Registration.user_id == user.id, Registration.event_id == event_id).with_for_update()).scalar_one_or_none()
         if event.publication_status != 'Published' or not event.registration_open:
             flash('Registration is closed for this event.', 'error')
+            db.session.rollback()
         elif event.registration_deadline < date.today():
             flash('The registration deadline has passed.', 'error')
+            db.session.rollback()
         elif not can_register(user, event):
             flash(eligibility_denial_message(user, event), 'error')
+            db.session.rollback()
         elif existing and existing.status == 'Registered':
             flash('You are already registered for this event.', 'info')
-        elif event_count(event.id) >= event.capacity:
+            db.session.rollback()
+        elif event_count(event.id, lock=True) >= event.capacity:
             flash('This event has reached capacity.', 'error')
+            db.session.rollback()
         else:
             try:
                 if existing:
@@ -377,7 +395,7 @@ def create_app(test_config=None):
                 else:
                     db.session.add(Registration(user_id=user.id, event_id=event.id, contact_number=user.contact_number, department=user.department, semester=user.semester))
                 db.session.flush()
-                if event_count(event.id) > event.capacity:
+                if event_count(event.id, lock=True) > event.capacity:
                     db.session.rollback()
                     flash('This event just filled up. Please try another event.', 'error')
                 else:
@@ -387,7 +405,7 @@ def create_app(test_config=None):
             except IntegrityError:
                 db.session.rollback()
                 flash('You already have a registration for this event.', 'info')
-        return redirect(url_for('event_detail', event_id=event.id))
+        return redirect(url_for('event_detail', event_id=event_id))
 
     @app.post('/registrations/<int:registration_id>/cancel')
     @login_required()
