@@ -23,7 +23,7 @@ jobs:
         env:
           SECRET_KEY: ci-test-key
           DATABASE_URL: sqlite:///ci.db
-        run: pytest -q --cov=app --cov-report=term-missing
+        run: python -m pytest -q --cov=app --cov-report=term-missing
       - name: Build Docker image
         run: docker build -t campusconnect:ci .
       - name: Trivy scan (informational)
