@@ -1,68 +1,61 @@
-# CampusConnect implementation verification report
+# CampusConnect runtime verification report
 
-**Audit type:** source/configuration review of the current worktree. **Runtime verification was not performed in this environment.** No Pytest or Docker executable/command runner was available to execute the project, so all runtime-dependent claims are explicitly marked unverified.
+**Verification session outcome: blocked by execution environment.** The available app workspace tools can inspect and edit files but do not provide a shell, Python process runner, Docker client, or access to a GitHub Actions run. Therefore no Pytest/Docker/Flask command could be started in this session. This report records that limitation instead of treating source inspection as runtime success.
 
-## PRD comparison
+## Actual execution record
 
-| Area | Audit finding | Status |
+| Requested check | Command / action | Actual result |
 |---|---|---|
-| Student/faculty registration and login | Server-side Flask forms; Werkzeug hashes; student SRN and faculty ID checks; role stored in DB | Implemented; runtime unverified |
-| Admin account | Flask `create-admin` CLI; optional environment variables; interactive hidden prompt when unset; 12-character minimum; duplicate check; hash storage | Implemented; CLI not run |
-| Authorization | `login_required` enforces login and Admin-only views/actions; owner/admin check on cancellation | Implemented; test cases added; runtime unverified |
-| Events | Admin create/edit/delete safeguard, publish toggle, close/reopen, completion status | Implemented; tests cover part; runtime unverified |
-| Discovery | Published-event listing, title search, category and availability filtering, details | Implemented; tests cover part; runtime unverified |
-| Registration | Unique user/event DB constraint; deadline check; event row lock for MySQL capacity serialization; cancel and re-register path | Implemented; SQLite tests do not prove concurrent MySQL behavior |
-| Participant dashboard | Registration history/status, account profile, upcoming-event count | Partially implements PRD: actual distinct upcoming event list is absent |
-| Admin reporting | Counts, popular events, recent activity, search/filter participant list, CSV | Implemented; runtime unverified |
-| Logs | Basic activity records and log view | Implemented, not all admin mutations are consistently logged (e.g. event completion) |
-| Poster/security upload | No poster upload route or storage validation | Missing; no poster is uploaded |
-| Database | SQLAlchemy models and MySQL URL via PyMySQL in Compose; create_all bootstrap | Configured, but MySQL connection/schema/workflow not runtime-tested; no versioned migrations |
-| Docker | Non-root Flask/Gunicorn image, MySQL healthcheck and persistent named volume | Configuration reviewed; image/Compose not run |
-| CI | GitHub Actions has Pytest, Docker build, informational Trivy scan | YAML reviewed; workflow was not executed; no deployment is configured |
-| Evidence | Architecture/ER diagrams, report, test matrix, slide outline | Present; real screenshots/run artifacts are not included |
-| Browser preview | Existing Vite/React starter remains separate and its Index is the blank starter | Mismatch: preview does not run or demonstrate Flask application |
+| Existing Pytest suite | `pytest -q` | **Not executed** — no command runner available. No process output or exit code exists. |
+| Docker image | `docker build -t campusconnect:verify .` | **Not executed** — Docker client unavailable in this interface. No build result exists. |
+| Compose + MySQL | `docker compose up --build -d` | **Not executed** — Docker Compose unavailable. No containers were started. |
+| DB connectivity/persistence | query through app, restart web, inspect DB | **Not executed** — requires running MySQL/Compose. |
+| Admin seed/login | `docker compose exec web flask --app app create-admin` and browser login | **Not executed** — no running app/container. |
+| Student/faculty account flows | browser/test client | **Not executed**. |
+| Event CRUD, publish, registration, cancellation, capacity, duplicate | browser/test client | **Not executed**. |
+| GitHub Actions | inspect workflow file | **Static configuration review only**; no workflow run or GitHub run output available. |
 
-## Implemented and verified features
+There are **no test pass counts, failure outputs, build logs, database query results, screenshots, or workflow results** to report. No commands were claimed as successful.
 
-“Verified” here means inspected in source/configuration only, not executed. No feature has runtime verification evidence from this audit.
+## Static configuration review (not runtime verification)
 
-- Password hashing calls, SQLAlchemy uniqueness constraint, form CSRF setup, and route role guards are present in `app.py`.
-- Admin seed command has an interactive fallback, hidden password prompt, minimum length check, uniqueness check, and Werkzeug hash.
-- Compose points Flask to MySQL, waits for MySQL health, and defines a persistent volume.
-- CI workflow is configured to run tests and build an image; Trivy is informational (`exit-code: 0`).
-- `.env.example` no longer supplies an admin ID/email/password. Compose now constructs its connection URL from MySQL environment values.
-- Added tests for admin seed and participant/admin authorization. These tests have not been executed.
+- `Dockerfile` uses Python 3.12 slim, installs `requirements.txt`, copies the Flask app/templates/static, and runs Gunicorn as a non-root user.
+- `docker-compose.yml` configures the Flask service and MySQL 8.4, waits on a MySQL health check, creates the MySQL named volume, and composes `DATABASE_URL` from `.env` values.
+- `app.py` configures Flask-SQLAlchemy and PyMySQL, has an `init-db` CLI command, and the admin seed command calls `db.create_all()`.
+- `.env.example` has no admin account ID, email, or password values. Admin seeding prompts when optional `ADMIN_*` variables are absent. The seed enforces 12+ password characters, checks duplicate ID/email, and stores a Werkzeug password hash.
+- `.github/workflows/ci.yml` is configured for pushes and pull requests to main/master, installs Python requirements, runs `pytest -q --cov=app --cov-report=term-missing`, builds a Docker image, then runs Trivy with `exit-code: '0'` (informational scan). YAML was reviewed as text; GitHub did not execute it here.
 
-## Implemented but unverified
+## Feature coverage present in source; runtime unverified
 
-All runtime behavior, including registration/login, Faculty flow, admin seed, CRUD, search, capacity, deadline, cancellation, dashboard queries, CSV response, database persistence, Docker startup, and CI. Pytest fixtures use temporary SQLite, not MySQL.
+- Student registration validates configured SRN branch format; faculty registration validates employee ID; both use password hashing and session login/logout.
+- Admin-only route decorators cover dashboard, event management, participant search/export, and logs. Registration cancellation checks record ownership or Admin role.
+- Event create/edit/delete safeguards, publish toggle, registration close/reopen, and event completion routes exist.
+- Public event listing supports title/category/availability filtering and detail pages.
+- Registration checks publication/closure, deadline, existing registration, and capacity. A `(user_id, event_id)` unique constraint is declared and MySQL event row locking is used by the registration handler.
+- Tests in `tests/` cover a subset of registration, roles, CLI seeding, event updates, deadline, capacity, cancellation, and CSV flows. These tests have not been executed and do not prove MySQL concurrency behavior.
 
-## Missing or incomplete
+## Known PRD gaps (not runtime failures)
 
-1. **Poster upload and image validation** (PRD asks for an event poster and secure upload controls). Current category cards are design artwork, not user-provided posters.
-2. **Participant dashboard upcoming-event list** (only a count is shown; `upcoming` is passed to the template but not rendered as event cards/list).
-3. **Concurrent MySQL test** proving capacity never exceeds maximum under simultaneous requests.
-4. **Real MySQL and Docker Compose startup verification** and evidence.
-5. **Browser preview integration**: the existing React/Vite preview remains the blank starter; run the Flask application with Compose for its actual pages.
-6. **Screenshots and actual CI-run evidence**.
-7. **Versioned DB migrations** (schema currently relies on SQLAlchemy `create_all`).
+1. Event poster upload and safe image validation are absent; category artwork is used instead.
+2. Participant dashboard shows an upcoming-event count but does not render the distinct upcoming-events list required by the PRD.
+3. No simultaneous MySQL registration test is present.
+4. Schema creation uses `create_all`; versioned migrations are absent.
+5. Real browser screenshots and CI run evidence are absent.
+6. Existing React/Vite preview remains a separate starter and is not the Flask application runtime.
 
-## Tests and fixes
+## Failed tests and fixes
 
-- **Executed test suite:** Not run; this environment supplied no Python/terminal execution tool. Therefore there are no truthful pass/fail counts.
-- **Failed tests:** None observed because tests were not executed. Do not interpret this as a passing suite.
-- **Audit-driven changes:** removed seeded sample admin credentials from `.env.example`; removed the stale `DATABASE_URL` example that could override changed MySQL passwords in Compose; documented secure interactive CLI seeding; added seed/authorization tests; documented the actual dashboard and upload gaps.
-- **Next required runtime check:** `pytest -q` from the project root. Fix any resulting failures before claiming acceptance.
+No test was executed, so no actual failing test or fix can be truthfully listed. The prior source-audit changes remain in place (no sample admin credentials in `.env.example`, Compose URL derives from MySQL settings, admin seed and authorization tests added). Those changes still need runtime verification.
 
-## Exact Docker Compose commands
+## Exact local verification commands
 
-From the repository root, use a shell with Docker Compose installed:
+Run from the repository root on a machine with Docker Compose and Python/Pytest available.
 
 ```bash
 cp .env.example .env
 ```
 
-Edit `.env`: replace the sample `SECRET_KEY`, `MYSQL_PASSWORD`, and `MYSQL_ROOT_PASSWORD` values with unique secrets. Then:
+Edit `.env` and replace `SECRET_KEY`, `MYSQL_PASSWORD`, and `MYSQL_ROOT_PASSWORD` with unique values, then:
 
 ```bash
 docker compose up --build -d
@@ -70,31 +63,29 @@ docker compose ps
 docker compose exec web flask --app app create-admin
 ```
 
-Enter a unique admin ID/email and a password of at least 12 characters at the prompts. Then open `http://localhost:5000`. Run the suite independently:
+Complete the interactive admin prompts. Visit `http://localhost:5000`. Run the test suite (in a Python environment with `requirements.txt` installed):
 
 ```bash
 pytest -q
 ```
 
-Inspect logs and stop the stack:
+Useful persistence checks:
 
 ```bash
-docker compose logs -f web
+docker compose exec web flask --app app init-db
+docker compose restart web
+docker compose ps
+docker compose logs --tail=100 web db
+```
+
+Then repeat sign-in and inspect existing events/registrations in the UI. Stop without deleting data:
+
+```bash
 docker compose down
 ```
 
-`docker compose down -v` is destructive and removes the persistent MySQL volume.
+`docker compose down -v` deletes the MySQL volume and data; do not use for a persistence check.
 
-## Local Python commands (without Compose)
+## Acceptance status
 
-After installing `requirements.txt`, configure environment variables for a MySQL server reachable by the host (`DATABASE_URL` must use `127.0.0.1`/the host DB endpoint rather than Compose's `db` hostname), then:
-
-```bash
-flask --app app init-db
-flask --app app create-admin
-flask --app app run --debug
-```
-
-## Current acceptance conclusion
-
-The project has substantial implemented source and DevOps configuration, but **it cannot yet be declared fully verified or complete against the PRD**. Run Pytest, build/start Compose against MySQL, perform the role/registration/manual scenarios, and capture CI/evidence before reporting a successful runtime verification. Address the missing dashboard list and poster handling if strict PRD acceptance is required.
+**Runtime acceptance remains unverified.** Run the commands above, save actual outputs, fix any failures, and then update this report with exit codes/results. Do not mark the app or its CI successful based on this static review.
