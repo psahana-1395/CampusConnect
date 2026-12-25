@@ -27,7 +27,7 @@ jobs:
       - name: Build Docker image
         run: docker build -t campusconnect:ci .
       - name: Trivy scan (informational)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: campusconnect:ci
           format: table
