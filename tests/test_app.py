@@ -54,7 +54,6 @@ def test_event_discovery_filter_registration_duplicate_cancel_capacity(client, a
     create_student(client)
     student = client.post('/login', data={'college_id':'24SUUBECS1395','password':'campus-pass-123'})
     assert student.status_code == 302
-    admin_login.post('/login', data={'college_id':'ADMIN01', 'password':'strong-test-password'})
     create_event(admin_login)
     with app.app_context():
         event_id = Event.query.one().id
@@ -91,7 +90,6 @@ def test_event_discovery_filter_registration_duplicate_cancel_capacity(client, a
 def test_deadline_validation_and_admin_csv(client, admin_login, app):
     create_student(client)
     client.post('/login', data={'college_id':'24SUUBECS1395','password':'campus-pass-123'})
-    admin_login.post('/login', data={'college_id':'ADMIN01', 'password':'strong-test-password'})
     create_event(admin_login, registration_deadline=(date.today()-timedelta(days=1)).isoformat())
     with app.app_context():
         event = Event.query.one()
