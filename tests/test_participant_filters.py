@@ -64,7 +64,12 @@ def test_search_and_event_filters_work_together(admin_login, participant_data):
     named = admin_login.get('/admin/participants', query_string={'q': 'Bea Lin', 'event': str(crew_crow_id)})
     assert b'Bea Lin' in named.data
     assert b'CrewCrow' in named.data
-    assert b'Arts Gathering' not in named.data
+    # Arts Gathering appears in the event dropdown but must not appear in participant rows
+    tbody_start = named.data.index(b'<tbody>')
+    tbody_end = named.data.index(b'</tbody>', tbody_start)
+    table_body = named.data[tbody_start:tbody_end]
+    assert b'Arts Gathering' not in table_body
+    assert table_body.count(b'<tr>') == 1  # Only Bea Lin's CrewCrow registration
 
     non_matching = admin_login.get('/admin/participants', query_string={'q': 'Asha Rao', 'event': str(arts_id)})
     assert non_matching.status_code == 200
